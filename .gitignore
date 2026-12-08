@@ -1,0 +1,12 @@
+# private or machine-specific: never publish
+my-bets.json
+my-bets.json.tmp
+engine/.env
+engine/venv/
+engine/data/
+index.html
+index.html.tmp
+.playwright-mcp/
+__pycache__/
+*.pyc
+.DS_Store
