@@ -72,11 +72,19 @@ def football_data():
     return n
 
 def betexplorer():
-    out = {}
+    out = {}; path = os.path.join(DATA, "bx.json"); failed = 0
+    try:                                             # keep earlier results for matches still to come, so one failed page does not wipe a day
+        for x in json.load(open(path)):
+            if x.get("mut", "") >= TODAY.isoformat(): out[x["id"]] = x
+    except Exception: pass
     for i in range(9):
-        d = TODAY + dt.timedelta(days=i)
-        try: h = get(f"https://www.betexplorer.com/football/next/?year={d.year}&month={d.month}&day={d.day}").decode("utf-8", "ignore")
-        except Exception: continue
+        d = TODAY + dt.timedelta(days=i); h = ""
+        for attempt in range(3):                     # the site sometimes returns an empty or blocked page: retry with a pause
+            try: h = get(f"https://www.betexplorer.com/football/next/?year={d.year}&month={d.month}&day={d.day}", tries=1).decode("utf-8", "ignore")
+            except Exception: h = ""
+            if h.count('data-odd="') >= 3: break
+            time.sleep(4 * (attempt + 1))
+        if h.count('data-odd="') < 3: failed += 1; continue
         leagues = [(m.start(), html.unescape(m.group(2)) + " - " + html.unescape(m.group(1))) for m in re.finditer(r'data-league-name="([^"]*)"[^>]*data-country-name="([^"]*)"', h)]
         pos = 0
         for p in re.split(r'(?=<li class="showHide table-main__tournamentLiContent)', h):
@@ -93,7 +101,8 @@ def betexplorer():
                                     hs=html.unescape(shortn[0]).strip() if len(shortn) > 1 else "", as_=html.unescape(shortn[1]).strip() if len(shortn) > 1 else "",
                                     avg=[float(o[0]) for o in odds[:3]], mx=[float(o[1]) if o[1] else None for o in odds[:3]])
         time.sleep(1)
-    if out: json.dump(list(out.values()), open(os.path.join(DATA, "bx.json"), "w"))
+    if out: json.dump(list(out.values()), open(path, "w"))
+    if failed: print(f"BetExplorer: {failed} of 9 day pages could not be read", flush=True)
     return len(out)
 
 def football_data_org():
