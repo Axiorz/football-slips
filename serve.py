@@ -127,7 +127,7 @@ def settle(state):
     state["checked_at"] = dt.datetime.now().isoformat(timespec="seconds")
     return checked, filled
 
-import subprocess
+import subprocess, time
 ENGINE = os.path.join(HERE, "engine")
 JOB = {"proc": None}
 def start_refresh():
@@ -145,6 +145,15 @@ def refresh_status():
     if p is None: return {"running": False, "ok": None, "step": step}
     rc = p.poll()
     return {"running": rc is None, "ok": (rc == 0) if rc is not None else None, "step": step}
+
+def monitor_pid():
+    """PID of the running scanner, or None. Uses the scanner's own pid file, so nothing else is ever touched."""
+    try:
+        pid = int(open(os.path.join(ENGINE, "data", "monitor", "pid")).read().strip()); os.kill(pid, 0)
+        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
+        return pid if "monitor.py" in out else None
+    except Exception:
+        return None
 
 class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=HERE, **k)
@@ -173,12 +182,25 @@ class H(SimpleHTTPRequestHandler):
                 import monitor
                 al = monitor.load(monitor.ALERTS, [])
                 return self._json(200, {"report": monitor.report(), "alerts": sorted(al, key=lambda a: a["found"], reverse=True)[:80],
-                                        "running": subprocess.run(["pgrep", "-f", "engine/monitor.py"], capture_output=True).returncode == 0})
+                                        "running": bool(monitor_pid())})
             except Exception as e:
                 return self._json(200, {"report": {}, "alerts": [], "running": False, "error": str(e)})
         return super().do_GET()
     def do_POST(self):
         if self.path == "/api/refresh-odds": return self._json(200, {"started": start_refresh()})
+        if self.path in ("/api/monitor/stop", "/api/monitor/start"):
+            flag = os.path.join(ENGINE, "data", "monitor", "disabled"); os.makedirs(os.path.dirname(flag), exist_ok=True)
+            if self.path.endswith("stop"):
+                open(flag, "w").write("stopped from the dashboard\n")                 # remembered, so opening the dashboard does not restart it
+                pid = monitor_pid()
+                if pid: os.kill(pid, 15)
+            else:
+                if os.path.exists(flag): os.remove(flag)
+                if not monitor_pid():
+                    log = open(os.path.join(ENGINE, "data", "monitor.log"), "a")
+                    subprocess.Popen(["caffeinate", "-s", "python3", os.path.join("engine", "monitor.py")], stdout=log, stderr=subprocess.STDOUT, cwd=HERE, start_new_session=True)
+            time.sleep(0.6)
+            return self._json(200, {"running": bool(monitor_pid())})
         if self.path not in ("/api/state", "/api/refresh"): return self._json(404, {"ok": False})
         n = int(self.headers.get("Content-Length") or 0)
         if n > 2_000_000: return self._json(413, {"ok": False})

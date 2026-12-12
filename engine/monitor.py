@@ -271,6 +271,7 @@ def report():
 if __name__ == "__main__":
     if "--report" in sys.argv: print(json.dumps(report(), indent=1)); sys.exit()
     if "--once" in sys.argv: scan(); sys.exit()
+    open(os.path.join(MON, "pid"), "w").write(str(os.getpid()))
     while True:
         try: scan()
         except Exception as e: print(f"{now():%d %b %H:%M} scan failed: {e}", flush=True)
