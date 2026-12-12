@@ -167,6 +167,15 @@ class H(SimpleHTTPRequestHandler):
             except Exception: pass
             return self._json(200, data)
         if self.path.split("?")[0] == "/api/refresh-status": return self._json(200, refresh_status())
+        if self.path.split("?")[0] == "/api/alerts":
+            try:
+                sys.path.insert(0, ENGINE) if ENGINE not in sys.path else None
+                import monitor
+                al = monitor.load(monitor.ALERTS, [])
+                return self._json(200, {"report": monitor.report(), "alerts": sorted(al, key=lambda a: a["found"], reverse=True)[:80],
+                                        "running": subprocess.run(["pgrep", "-f", "engine/monitor.py"], capture_output=True).returncode == 0})
+            except Exception as e:
+                return self._json(200, {"report": {}, "alerts": [], "running": False, "error": str(e)})
         return super().do_GET()
     def do_POST(self):
         if self.path == "/api/refresh-odds": return self._json(200, {"started": start_refresh()})
